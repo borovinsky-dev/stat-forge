@@ -7,16 +7,17 @@ from app.services.user.session_service import SessionService
 from app.services.user.user_service import UserService
 from app.exceptions import InvalidCredentialsError, InactiveUserError
 from app.schemas.user import AuthResponse, UserResponse
+from app.core.cache.session_cache import SessionCache
 
 
 class AuthService:
     """Registration and credential-based authentication."""
 
-    def __init__(self, session: AsyncSession):
+    def __init__(self, session: AsyncSession, session_cache: SessionCache):
         self.session = session
         self.user_repo = UserRepo(session)
         self.user_service = UserService(session)
-        self.session_service = SessionService(session)
+        self.session_service = SessionService(session, session_cache)
         self.password_hasher = password_hash
 
     async def register(

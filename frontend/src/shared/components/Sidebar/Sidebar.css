@@ -327,6 +327,14 @@
     box-shadow: 0 0 7px rgba(72, 199, 142, 0.4);
 }
 
+.sidebar-status-overall.status-offline { color: #ff8585; }
+.sidebar-status-overall.status-offline::before {
+    background: #ed6868;
+    box-shadow: 0 0 7px rgba(237, 104, 104, 0.4);
+}
+.sidebar-status-overall.status-checking { color: #d9b36d; }
+.sidebar-status-overall.status-checking::before { background: #d9b36d; }
+
 /* =========================================
    STATUS LIST
 ========================================= */
@@ -368,6 +376,12 @@
 
     white-space: nowrap;
 }
+
+.sidebar-status-item.status-offline .sidebar-status-value,
+.sidebar-status-item.status-offline .sidebar-status-label svg { color: #ff8585; }
+.sidebar-status-item.status-checking .sidebar-status-value,
+.sidebar-status-item.status-checking .sidebar-status-label svg { color: #d9b36d; }
+.sidebar-status-item.status-online .sidebar-status-label svg { color: #65c995; }
 
 /* =========================================
    VERSION
@@ -417,6 +431,9 @@
 .sidebar.collapsed .sidebar-status-label svg {
     color: #65c995;
 }
+
+.sidebar.collapsed .sidebar-status-item.status-offline .sidebar-status-label svg { color: #ff8585; }
+.sidebar.collapsed .sidebar-status-item.status-checking .sidebar-status-label svg { color: #d9b36d; }
 
 /* =========================================
    SCROLLBAR

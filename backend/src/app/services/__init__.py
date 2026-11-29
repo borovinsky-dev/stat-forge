@@ -3,6 +3,7 @@ from .user.auth_service import AuthService
 from .user.session_service import SessionService
 from .player import PlayerService
 from .game import GameService
+from .system import HealthService
 
 __all__ = [
     "UserService",
@@ -10,4 +11,5 @@ __all__ = [
     "SessionService",
     "PlayerService",
     "GameService",
+    "HealthService",
 ]

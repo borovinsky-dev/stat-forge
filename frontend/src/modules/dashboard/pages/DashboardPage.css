@@ -145,6 +145,11 @@
 
 .dashboard-panel-link:hover { color: #bfe5ff; }
 
+.sync-panel > .dashboard-panel-link {
+    display: inline-flex;
+    margin: 12px 20px 17px;
+}
+
 .recent-games-list {
     display: grid;
     gap: 18px;

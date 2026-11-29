@@ -1,7 +1,10 @@
 
+import { useEffect, useState } from "react";
 import {
     Server,
     Database,
+    Zap,
+    Monitor,
     LayoutDashboard,
     Settings,
     Users,
@@ -11,6 +14,7 @@ import {
 import { NavLink } from "react-router-dom";
 
 import { LogoSmall } from "../LogoSmall/LogoSmall";
+import { checkFrontendServer, getBackendHealth, type ServiceStatus } from "../../services/health";
 
 import "./Sidebar.css";
 
@@ -23,6 +27,54 @@ export function Sidebar({
     collapsed,
     onCollapsedChange,
 }: SidebarProps) {
+    const [serviceStatus, setServiceStatus] = useState({
+        api: "checking" as ServiceStatus,
+        database: "checking" as ServiceStatus,
+        redis: "checking" as ServiceStatus,
+        frontend: "checking" as ServiceStatus,
+    });
+
+    useEffect(() => {
+        const controller = new AbortController();
+
+        async function refreshStatus() {
+            const [backendResult, frontendResult] = await Promise.allSettled([
+                getBackendHealth(controller.signal),
+                checkFrontendServer(controller.signal),
+            ]);
+            if (controller.signal.aborted) return;
+
+            setServiceStatus({
+                api: backendResult.status === "fulfilled" ? "online" : "offline",
+                database: backendResult.status === "fulfilled"
+                    ? backendResult.value.database
+                    : "unknown",
+                redis: backendResult.status === "fulfilled"
+                    ? backendResult.value.redis
+                    : "unknown",
+                frontend: frontendResult.status === "fulfilled" ? "online" : "offline",
+            });
+        }
+
+        queueMicrotask(() => {
+            if (controller.signal.aborted) return;
+            void refreshStatus();
+        });
+        const interval = window.setInterval(() => void refreshStatus(), 15_000);
+
+        return () => {
+            controller.abort();
+            window.clearInterval(interval);
+        };
+    }, []);
+
+    const overallStatus = Object.values(serviceStatus).every((status) => status === "online")
+        ? "online"
+        : Object.values(serviceStatus).some((status) => status === "offline")
+            ? "offline"
+            : "checking";
+    const frontendLabel = "Frontend";
+
     const navigation = [
         {
             label: "WORKSPACE",
@@ -119,27 +171,27 @@ export function Sidebar({
                     <div className="sidebar-footer-heading">
                         <span>SYSTEM STATUS</span>
 
-                        <span className="sidebar-status-overall">
-                            Operational
+                        <span className={`sidebar-status-overall status-${overallStatus}`}>
+                            {overallStatus === "online" ? "Operational" : overallStatus === "offline" ? "Issues" : "Checking"}
                         </span>
                     </div>
                 )}
 
                 <div className="sidebar-status-list">
-                    <div className="sidebar-status-item" title="API Server">
+                    <div className={`sidebar-status-item status-${serviceStatus.api}`} title={`FastAPI: ${serviceStatus.api}`}>
                         <div className="sidebar-status-label">
                             <Server size={15} />
-                            {!collapsed && <span>API Server</span>}
+                            {!collapsed && <span>FastAPI</span>}
                         </div>
 
                         {!collapsed && (
                             <span className="sidebar-status-value">
-                                Online
+                                {serviceStatus.api === "online" ? "Online" : serviceStatus.api === "offline" ? "Offline" : "Checking"}
                             </span>
                         )}
                     </div>
 
-                    <div className="sidebar-status-item" title="PostgreSQL">
+                    <div className={`sidebar-status-item status-${serviceStatus.database}`} title={`PostgreSQL: ${serviceStatus.database}`}>
                         <div className="sidebar-status-label">
                             <Database size={15} />
                             {!collapsed && <span>PostgreSQL</span>}
@@ -147,7 +199,45 @@ export function Sidebar({
 
                         {!collapsed && (
                             <span className="sidebar-status-value">
-                                Connected
+                                {serviceStatus.database === "online"
+                                    ? "Connected"
+                                    : serviceStatus.database === "offline"
+                                        ? "Offline"
+                                        : serviceStatus.database === "unknown"
+                                            ? "Unknown"
+                                            : "Checking"}
+                            </span>
+                        )}
+                    </div>
+
+                    <div className={`sidebar-status-item status-${serviceStatus.redis}`} title={`Redis: ${serviceStatus.redis}`}>
+                        <div className="sidebar-status-label">
+                            <Zap size={15} />
+                            {!collapsed && <span>Redis</span>}
+                        </div>
+
+                        {!collapsed && (
+                            <span className="sidebar-status-value">
+                                {serviceStatus.redis === "online"
+                                    ? "Connected"
+                                    : serviceStatus.redis === "offline"
+                                        ? "Offline"
+                                        : serviceStatus.redis === "unknown"
+                                            ? "Unknown"
+                                            : "Checking"}
+                            </span>
+                        )}
+                    </div>
+
+                    <div className={`sidebar-status-item status-${serviceStatus.frontend}`} title={`${frontendLabel}: ${serviceStatus.frontend}`}>
+                        <div className="sidebar-status-label">
+                            <Monitor size={15} />
+                            {!collapsed && <span>{frontendLabel}</span>}
+                        </div>
+
+                        {!collapsed && (
+                            <span className="sidebar-status-value">
+                                {serviceStatus.frontend === "online" ? "Running" : serviceStatus.frontend === "offline" ? "Offline" : "Checking"}
                             </span>
                         )}
                     </div>

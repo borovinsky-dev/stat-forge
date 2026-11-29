@@ -1,4 +1,3 @@
-
 import whiteSymbol from "../../../assets/brand/stat-forge/01_white_symbol.png";
 import statText from "../../../assets/brand/stat-forge/02_stat.png";
 import forgeText from "../../../assets/brand/stat-forge/03_forge.png";

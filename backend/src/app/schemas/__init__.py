@@ -20,6 +20,7 @@ from .player import (
     SteamPlayerFromSteam,
 )
 from .session import SessionResponse, SessionRevocationResponse, SessionTokenResponse
+from .system import HealthResponse
 
 __all__ = [
     "UserCreate",
@@ -41,4 +42,5 @@ __all__ = [
     "SessionResponse",
     "SessionRevocationResponse",
     "SessionTokenResponse",
+    "HealthResponse",
 ]

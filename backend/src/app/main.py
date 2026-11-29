@@ -1,9 +1,11 @@
 from contextlib import asynccontextmanager
+import logging
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from httpx import AsyncClient
+from sqlalchemy.exc import SQLAlchemyError
 from app.db.db_connection import engine
 from app.models import Base
 from app.exceptions import (
@@ -28,19 +30,45 @@ from app.api.v1.auth_router import router as auth_router
 from app.api.v1.session_router import router as session_router
 from app.api.v1.player_router import router as player_router
 from app.api.v1.game_router import router as game_router
+from app.api.v1.health_router import router as health_router
 from app.external.steam import SteamClient
+from app.core.cache.redis import RedisCache
+from app.core.config import settings
+from app.core.cache.session_cache import SessionCache
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.steam_client = SteamClient(AsyncClient(timeout=10))
+    app.state.redis = RedisCache(settings.redis_url)
+    app.state.session_cache = SessionCache(app.state.redis)
     try:
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
+        try:
+            logger.warning("Checking Redis at %s", settings.redis_url)
+            await app.state.redis.ping()
+            logger.info("Redis connected")
+        except Exception:
+            logger.exception("Redis is unavailable; API is starting without cache")
+
+        # создание таблиц
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+        except SQLAlchemyError:
+            logger.exception(
+                "PostgreSQL is unavailable during startup; API is starting in degraded mode."
+            )
         yield
     finally:
-        await app.state.steam_client.close()
-        await engine.dispose()
+        try:
+            await app.state.steam_client.close()
+        finally:
+            try:
+                await app.state.redis.close()
+            finally:
+                await engine.dispose()
 
 
 app = FastAPI(title="StatForge", lifespan=lifespan)
@@ -75,6 +103,7 @@ app.include_router(account_router, prefix="/api/v1")
 app.include_router(session_router, prefix="/api/v1")
 app.include_router(player_router, prefix="/api/v1")
 app.include_router(game_router, prefix="/api/v1")
+app.include_router(health_router, prefix="/api/v1")
 
 app.add_middleware(
     CORSMiddleware,

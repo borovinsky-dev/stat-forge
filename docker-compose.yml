@@ -1,0 +1,25 @@
+name: statforge
+services:
+  database:
+    image: postgres:16-alpine
+    container_name: statforge_database
+    restart: unless-stopped
+    env_file:
+      - ./database/.env
+    ports:
+      - "5432:5432"
+    volumes:
+      - statforge_postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    container_name: statforge_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+volumes:
+  statforge_postgres_data:
+  redis_data:

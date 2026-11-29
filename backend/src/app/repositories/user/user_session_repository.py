@@ -68,11 +68,25 @@ class UserSessionRepo(BaseRepo[UserSession]):
         user_session.last_used_at = datetime.now(timezone.utc)
         await self.session.flush()
 
+    async def touch_active_by_token_hash(self, token_hash: str) -> bool:
+        now = datetime.now(timezone.utc)
+        query = (
+            update(UserSession)
+            .where(
+                UserSession.token_hash == token_hash,
+                UserSession.revoked_at.is_(None),
+                UserSession.expires_at > now,
+            )
+            .values(last_used_at=now)
+        )
+        result = await self.session.execute(query)
+        return result.rowcount == 1
+
     async def revoke_by_id_for_user(
         self,
         session_id: UUID,
         user_id: UUID,
-    ) -> bool:
+    ) -> str | None:
         now = datetime.now(timezone.utc)
 
         query = (
@@ -84,7 +98,8 @@ class UserSessionRepo(BaseRepo[UserSession]):
                 UserSession.expires_at > now,
             )
             .values(revoked_at=now)
+            .returning(UserSession.token_hash)
         )
 
         result = await self.session.execute(query)
-        return result.rowcount == 1
+        return result.scalar_one_or_none()

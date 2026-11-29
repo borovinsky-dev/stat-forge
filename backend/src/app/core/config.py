@@ -8,13 +8,15 @@ env_file = env_path / ".env"
 
 class Settings(BaseSettings):
     app_name: str = "stat-forge"
-
+    # db
     db_url: str
     db_user: str
     db_pass: str
-
+    # redis
+    redis_url: str
+    # steam_api
     steam_api_key: str
-
+    # сессии и безопасность
     session_expire_days: int
 
     model_config = SettingsConfigDict(

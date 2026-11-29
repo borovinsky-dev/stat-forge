@@ -1,10 +1,12 @@
 from datetime import datetime, timedelta, timezone
+import logging
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.security.session_manager import session_manager
+from app.core.cache.session_cache import SessionCache
 from app.exceptions import InactiveUserError, InvalidSessionError
 from app.models.core.user_session import UserSession
 from app.repositories.user.user_repository import UserRepo
@@ -14,15 +16,18 @@ from app.schemas.session.session_token_response import SessionTokenResponse
 from app.schemas.user.user_response import UserResponse
 from app.schemas.common import CountResponse, OperationResponse
 
+logger = logging.getLogger(__name__)
+
 
 class SessionService:
     """Create, validate, inspect, and revoke user sessions."""
 
-    def __init__(self, session: AsyncSession):
+    def __init__(self, session: AsyncSession, session_cache: SessionCache):
         self.session = session
         self.user_repo = UserRepo(session)
         self.user_session_repo = UserSessionRepo(session)
         self.session_manager = session_manager
+        self.session_cache = session_cache
 
     async def create_session(
         self, user: UserResponse, user_agent: str | None
@@ -39,8 +44,61 @@ class SessionService:
             last_used_at=now,
             user_agent=user_agent[:512] if user_agent else None,
         )
-        await self.user_session_repo.create(user_session)
+        try:
+            await self.user_session_repo.create(user_session)
+            await self.session.commit()
+        except Exception:
+            await self.session.rollback()
+            raise
+
+        try:
+            await self.session_cache.set_session(
+                token_hash=user_session.token_hash,
+                user_id=user_session.user_id,
+                expires_at=user_session.expires_at,
+            )
+        except Exception:
+            logger.exception("Could not cache newly created session")
+
         return SessionTokenResponse(token=token)
+
+    async def _validate_session(self, token: str | None) -> UUID:
+        if token is None:
+            raise InvalidSessionError()
+
+        token_hash = self.session_manager.hash_token(token)
+
+        try:
+            cached_session = await self.session_cache.get_session(token_hash)
+        except Exception:
+            logger.exception("Could not read session cache; falling back to PostgreSQL")
+            cached_session = None
+
+        if cached_session is not None:
+            if cached_session["expires_at"] <= datetime.now(timezone.utc):
+                raise InvalidSessionError()
+
+            return cached_session["user_id"]
+
+        user_session = await self.user_session_repo.get_by_token_hash(token_hash)
+
+        if (
+            user_session is None
+            or user_session.revoked_at is not None
+            or user_session.expires_at <= datetime.now(timezone.utc)
+        ):
+            raise InvalidSessionError()
+
+        try:
+            await self.session_cache.set_session(
+                token_hash=user_session.token_hash,
+                user_id=user_session.user_id,
+                expires_at=user_session.expires_at,
+            )
+        except Exception:
+            logger.exception("Could not cache session; continuing with PostgreSQL")
+
+        return user_session.user_id
 
     async def _get_active_session(self, token: str | None) -> UserSession:
         if token is None:
@@ -57,15 +115,27 @@ class SessionService:
         return user_session
 
     async def get_current_user(self, token: str | None) -> UserResponse:
-        user_session = await self._get_active_session(token)
-        user = await self.user_repo.get_by_id(user_session.user_id)
+        if token is None:
+            raise InvalidSessionError()
+        user_id = await self._validate_session(token)
+        user = await self.user_repo.get_by_id(user_id)
         if user is None:
             raise InvalidSessionError()
         if not user.is_active:
             raise InactiveUserError()
 
         try:
-            await self.user_session_repo.update_last_used(user_session)
+            token_hash = self.session_manager.hash_token(token)
+            still_active = await self.user_session_repo.touch_active_by_token_hash(
+                token_hash
+            )
+            if not still_active:
+                try:
+                    await self.session_cache.delete_session(token_hash)
+                except Exception:
+                    logger.exception("Could not remove inactive session from cache")
+                await self.session.rollback()
+                raise InvalidSessionError()
             await self.session.commit()
         except Exception:
             await self.session.rollback()
@@ -105,11 +175,11 @@ class SessionService:
         is_current = current_session.id == session_id
 
         try:
-            revoked = await self.user_session_repo.revoke_by_id_for_user(
+            revoked_token_hash = await self.user_session_repo.revoke_by_id_for_user(
                 session_id=session_id,
                 user_id=user_id,
             )
-            if not revoked:
+            if revoked_token_hash is None:
                 await self.session.rollback()
                 return SessionRevocationResponse(
                     session_id=session_id,
@@ -118,6 +188,10 @@ class SessionService:
                     is_current=False,
                 )
             await self.session.commit()
+            try:
+                await self.session_cache.delete_session(revoked_token_hash)
+            except Exception:
+                logger.exception("Could not remove revoked session from cache")
             return SessionRevocationResponse(
                 session_id=session_id,
                 found=True,
@@ -133,6 +207,10 @@ class SessionService:
         try:
             await self.user_session_repo.revoke(user_session)
             await self.session.commit()
+            try:
+                await self.session_cache.delete_session(user_session.token_hash)
+            except Exception:
+                logger.exception("Could not remove logged-out session from cache")
             return OperationResponse()
         except Exception:
             await self.session.rollback()
