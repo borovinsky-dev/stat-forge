@@ -1,0 +1,10 @@
+    # database
+    app_name="stat-forge"
+    db_url="postgresql+asyncpg://user:pass@localhost:5432/statforge_db"
+    db_user="user"
+    db_pass="pass"
+    # steam
+    steam_api_key= your steam api key from steam
+    # jwt
+    session_expire_days=30
+    redis_url="redis://localhost:6379/0"
